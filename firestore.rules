@@ -1,0 +1,135 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 1. Global Helpers
+    function isSignedIn() { return request.auth != null; }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isAdmin() { return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+
+    // 2. Validation Blueprints
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'role', 'createdAt']) &&
+             data.keys().size() >= 5 &&
+             data.uid == request.auth.uid &&
+             data.fullName is string && data.fullName.size() <= 100 &&
+             data.email is string && data.email.size() <= 100 &&
+             data.role == 'patient' &&
+             data.createdAt == request.time;
+    }
+
+    function isValidDoctor(data) {
+      return data.keys().hasAll(['name', 'specialization', 'doctor_fee', 'isActive']) &&
+             data.name is string && data.name.size() <= 100 &&
+             data.specialization is string && data.specialization.size() <= 50 &&
+             data.doctor_fee is number && data.doctor_fee >= 0;
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll(['patientId', 'patientName', 'doctorId', 'doctorName', 'specialty', 'fee', 'appointmentDate', 'appointmentTime', 'status', 'createdAt']) &&
+             data.patientId == request.auth.uid &&
+             (data.status == 'pending' || data.status == 'confirmed') &&
+             data.fee is number &&
+             isValidId(data.doctorId) &&
+             (data.keys().hasAny(['appointmentKey']) ? data.appointmentKey is string : true) &&
+             (data.keys().hasAny(['clinicId']) ? data.clinicId is string : true) &&
+             (data.keys().hasAny(['appointmentId']) ? data.appointmentId is string : true) &&
+             data.createdAt == request.time;
+    }
+
+    function isValidMedicalRecord(data) {
+      return data.keys().hasAll(['patientId', 'type', 'title', 'createdAt']) &&
+             data.patientId == request.auth.uid &&
+             data.title is string && data.title.size() <= 200 &&
+             data.type in ['Prescription', 'Laboratory', 'Scan', 'Allergy', 'Vaccination', 'Other'] &&
+             data.createdAt == request.time;
+    }
+
+    function isValidChatHistory(data) {
+      return data.keys().hasAll(['patientId', 'messages', 'createdAt']) &&
+             data.patientId == request.auth.uid &&
+             data.messages is list && data.messages.size() <= 100 &&
+             data.createdAt == request.time;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['userId', 'title', 'message', 'type', 'read', 'createdAt']) &&
+             data.userId is string &&
+             data.title is string && data.title.size() <= 200 &&
+             data.read == false &&
+             data.createdAt == request.time;
+    }
+
+    // 3. Collection Rules
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) && isValidUser(incoming());
+      allow update: if isOwner(userId) && (
+        incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'age', 'gender'])
+      );
+    }
+
+    match /doctors/{doctorId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /doctor_schedules/{scheduleId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /appointments/{appointmentId} {
+      allow read: if isSignedIn() && (resource.data.patientId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && (incoming().status == 'pending' || incoming().status == 'confirmed') && isValidAppointment(incoming()) && exists(/databases/$(database)/documents/doctors/$(incoming().doctorId));
+      allow update: if isSignedIn() && (resource.data.patientId == request.auth.uid || isAdmin()) && (
+        // Action: Cancel
+        (incoming().diff(existing()).affectedKeys().hasOnly(['status']) && incoming().status == 'cancelled' && (existing().status == 'pending' || existing().status == 'confirmed')) ||
+        // Action: Complete
+        (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status']) && incoming().status == 'completed') ||
+        // Action: Generic update (for completion or appointmentId assignment)
+        (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'checkInTime'])) ||
+        (incoming().diff(existing()).affectedKeys().hasOnly(['appointmentId']))
+      );
+    }
+
+    match /chatHistory/{chatId} {
+      allow read: if isSignedIn() && (resource.data.patientId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidChatHistory(incoming());
+    }
+
+    match /medicalRecords/{recordId} {
+      allow read: if isSignedIn() && (resource.data.patientId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidMedicalRecord(incoming());
+      allow update: if isSignedIn() && resource.data.patientId == request.auth.uid && (
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'medications', 'allergies'])
+      );
+      allow delete: if isSignedIn() && (resource.data.patientId == request.auth.uid || isAdmin());
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      // Notifications are usually system-generated, but App.tsx shows it being created via addDoc in handleRecommend
+      allow create: if isSignedIn() && isValidNotification(incoming()) && incoming().userId == request.auth.uid;
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+    }
+
+    match /scanLogs/{logId} {
+      allow create: if true; // Public logging of scans
+      allow read: if isSignedIn() && (resource.data.patientId == request.auth.uid || isAdmin());
+    }
+    
+    // Admins collection - used by isAdmin() helper
+    match /admins/{adminId} {
+      allow read, write: if false; // Only manageable via Google Cloud Console
+    }
+  }
+}

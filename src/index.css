@@ -1,0 +1,41 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Inter", ui-serif, Georgia, serif;
+  
+  --color-doctor-bg: #ffffff;
+  --color-doctor-sidebar: #f8fafc;
+  --color-doctor-sky: #0284c7;
+  --color-doctor-sky-dark: #0369a1;
+  --color-doctor-sky-light: #f0f9ff;
+  --color-doctor-text: #0f172a;
+  --color-doctor-muted: #64748b;
+  --color-doctor-border: #e2e8f0;
+  --color-doctor-accent: #38bdf8;
+  --color-doctor-amber: #f59e0b;
+  --color-doctor-green: #10b981;
+}
+
+@layer base {
+  body {
+    @apply bg-doctor-bg text-doctor-text antialiased font-sans;
+  }
+}
+
+.markdown-body {
+  @apply space-y-2;
+}
+
+.markdown-body p {
+  @apply leading-relaxed;
+}
+
+.markdown-body ul {
+  @apply list-disc list-inside space-y-1;
+}
+
+.markdown-body h1, .markdown-body h2, .markdown-body h3 {
+  @apply font-bold mt-4 mb-2 text-doctor-text;
+}
