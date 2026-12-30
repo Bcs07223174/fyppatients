@@ -30,6 +30,17 @@ void main() {
     expect((await repo.load()).records.length, 2);
   });
 
+  testWidgets('narrow home does not overflow', (tester) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(VitalisApp(repository: DemoRepository()));
+    await tester.pumpAndSettle();
+    expect(find.text('Hello, Alex.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('mobile primary journey creates and cancels a sample request', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;

@@ -6,6 +6,11 @@ on:
     paths:
       - 'flutter_app/**'
       - '.github/workflows/flutter-patient.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'flutter_app/**'
+      - '.github/workflows/flutter-patient.yml'
   workflow_dispatch:
 permissions:
   contents: read
